@@ -1,0 +1,25 @@
+# Netlify: builds the React app from /client.
+[build]
+  base = "client"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  VITE_API_URL = "/api"
+
+# 1) Forward /api/* to the backend on Render.
+#    The browser then talks to ONE domain, so the httpOnly login cookie is a
+#    normal first-party cookie and works on iPhone/Safari too.
+#    >>> Replace the URL below with your Render service URL. <<<
+[[redirects]]
+  from = "/api/*"
+  to = "https://minolta-erp-api.onrender.com/api/:splat"
+  status = 200
+  force = true
+
+# 2) Single-page app: every other path serves index.html (React Router handles it).
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

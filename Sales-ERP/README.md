@@ -1,179 +1,140 @@
-# Sales Dispatch Management ERP
+# Minolta Chem — Sales ERP + FMS
 
-A lightweight ERP for tracking sales dispatch, built with plain HTML/CSS/JS,
-Google Sheets as the database, and Google Apps Script as the API. No backend
-server, no framework — deploys straight to Netlify as static files.
+React (Vite) front end in `/client`, Node.js + Express API in `/server`, PostgreSQL via Prisma.
 
-## What's included
+> **Status: Phase 6 of 7** — everything except going online: login, roles, Order FMS, Lost register, Complaints, customer portal, Transactions, Dashboard, Warehouse, Reports, Scorecard, Users and Google Sheet import.
+> Full deployment guide (Neon, Render, Netlify, backups) is written in Phase 7.
 
-| Area | Status |
-|---|---|
-| Login with 3 roles (Admin / Sales / Viewer) | ✅ Full |
-| Dashboard — 8 KPI cards + 6 Chart.js charts + recent transactions | ✅ Full |
-| Transactions — sortable/searchable table, sticky header + first column, pagination, column visibility | ✅ Full |
-| Advanced filters — multi-select searchable dropdowns, date range, numeric ranges, save/apply/reset, remembers last filter | ✅ Full |
-| Add / Edit / Delete — modal form, required-field + duplicate-invoice validation, live margin calc, undo delete | ✅ Full |
-| Bulk operations — select rows, bulk delete / status / warehouse update / export | ✅ Full |
-| Export — Excel (SheetJS), CSV, Print, filtered-rows-only, dated filename | ✅ Full |
-| Warehouse / Reports / Settings pages | ✅ Functional (aggregated views, report generator, profile & preferences) |
-| Dark mode, responsive layout, toasts, skeleton loading | ✅ Full |
-| Keyboard shortcuts (Ctrl+F search, Ctrl+E export) | ✅ Full |
-| Role-based permissions (insert/edit/delete/export/manage users) | ✅ Enforced in UI |
-| Google Apps Script backend (`Code.gs`) | ✅ Included, ready to deploy |
-| **Order FMS** — 7 stages, owner + planned time per step, Done = server timestamp, On time / Late, step timeline | ✅ Full |
-| **Lost Enquiry Register** — reason + remark on every lost enquiry, reason / sales-person summary, CSV export | ✅ Full |
-| **Complaints (CRM) FMS** — invoice QR code → public complaint form → 6-step CRM flow with MD critical decision | ✅ Full |
-| **Real login** — Users tab with hashed passwords, 6-hour sessions, role checked on the server for every action | ✅ Full |
+---
 
-**Intentionally simplified** (noted here so nothing surprises you):
-- **Demo mode login accepts anything** (so you can click around). Once `API_URL` is set, the real login in `Code.gs` takes over — see "Users & login" below.
-- **20,000+ row performance** is handled via pagination + client-side filtering rather than true virtual scrolling. This comfortably handles a few thousand rows; for 20k+ rows daily, consider adding a `getDashboard`/paged `getData` call so the Sheet doesn't have to be read in full on every load.
-- **Offline cache / activity log** are not implemented — everything reads live from the Sheet (or the local demo store). Easy to add with `localStorage` snapshots if you need it.
-- "Infinite scroll" and "pagination" were both requested; the build uses pagination (more predictable for an ERP table) and skips infinite scroll.
+## 1. Install once on your computer
 
-## Running it right now (no setup)
+| Tool                    | Why                          | Get it                                                                                |
+| ----------------------- | ---------------------------- | ------------------------------------------------------------------------------------- |
+| **Node.js 20 or newer** | runs the app                 | https://nodejs.org → "LTS" installer                                                  |
+| **PostgreSQL 16**       | the database (local testing) | https://www.postgresql.org/download/ — or skip and use a free Neon database (step 3b) |
+| **Git** (optional)      | version control              | https://git-scm.com                                                                   |
 
-Open `index.html` (or deploy the folder to Netlify) and log in with any
-username — the app ships in **demo mode**, backed by sample rows drawn from
-your uploaded sheet, stored in the browser's `localStorage`. Every feature
-(add/edit/delete, filters, export, reports) works immediately so you can
-click through the whole app before touching Google Sheets.
+Check in a terminal (Windows: "Command Prompt" or "PowerShell"):
 
-## Going live: connect your real Google Sheet
-
-1. **Prepare the Sheet.** Open your Google Sheet and make sure there's a tab
-   named `Data` with this header row (add an `ID` column if you don't have
-   one — it's how rows are matched for edit/delete):
-   `ID | Date | Invoice No | Selling Party | Transport | Item Name | Packing | Quantity | Purchased Party | Warehouse | Purchase Price | Selling Price | Sales Person | Status | Remarks`
-
-2. **Deploy the API.** In the Sheet: `Extensions → Apps Script`, delete the
-   placeholder code, paste in `google-apps-script/Code.gs`, then
-   `Deploy → New deployment → type: Web app`, set **Execute as: Me** and
-   **Who has access: Anyone**, then Deploy. Copy the `/exec` URL it gives you.
-
-3. **Point the app at it.** Open `js/api.js` and paste the URL into:
-   ```js
-   export const API_URL = 'https://script.google.com/macros/s/XXXX/exec';
-   ```
-   That's it — `DEMO_MODE` turns off automatically and every page (dashboard,
-   transactions, warehouse, reports) now reads/writes the real Sheet.
-
-## Users & login (do this before going live)
-
-1. In the Apps Script editor, find `setupUsers()` in `Code.gs`.
-2. Change the example to your real people, for example
-   `addUser('prem', 'PREM SIR', 'Sales', 'a-strong-password');`
-   Roles: **Admin** (everything + MD complaint decision), **Sales**
-   (add / edit / mark Done, no delete), **Viewer** (read only).
-3. Select `setupUsers` in the toolbar and click **Run** once. A `Users`
-   tab appears with hashed passwords (never type passwords in the sheet).
-4. Remove the passwords from the code and save. To reset a password
-   later, run `addUser` again with the same username.
-5. Each user gets 5 tries, then is locked out for 15 minutes. Sessions
-   last 6 hours. To disable someone, set their `Active` cell to FALSE.
-
-The role shown in the browser only hides buttons. The real check is
-in `doPost` (`ROLE_PERMS` / `ACTION_PERM`), so a Viewer can't save
-anything even by calling the API directly. "Done by" is always the
-logged-in user's name, taken on the server.
-
-## FMS module (Order FMS, Lost Enquiries, Complaints)
-
-**Pages:** `fms.html`, `lost.html`, `complaints.html` (in the sidebar) and
-`complaint-form.html` (public, no login, opened from the invoice QR).
-
-**Sheet tabs** (created automatically the first time they're used):
-
-| Tab | One row per | Key columns |
-|---|---|---|
-| `FMS_Orders` | enquiry / order | Party, Item, Sales Person, Invoice No, Status (Active / Lost / Completed), Current Step, Owner, Lost Reason |
-| `FMS_Complaints` | complaint | Invoice No, Party, Contact, Issue, Priority (Awaiting MD / Critical / Normal), Status, Current Step |
-| `FMS_Log` | step | Step, Owner, Planned Hrs, Started, Done, Done By, Result (On time / Late) |
-
-`FMS_Log` is the full history, so you can point Looker Studio at it for
-owner-wise on-time % or late-step reports.
-
-**Changing steps, owners or planned hours:** edit `FMS_ORDER_STAGES` and
-`FMS_COMPLAINT_STEPS` at the bottom of `Code.gs`, then re-deploy
-(Deploy → Manage deployments → Edit → New version). The pages read the
-steps from the server, so there's nothing to change in the HTML. (The
-copy in `js/fms-engine.js` is only used in demo mode.) Add new steps at
-the end of a stage rather than in the middle while orders are running,
-because running orders store their step number.
-
-**Sales person list / lost reasons / complaint issues:** `FMS_LISTS` in `Code.gs`.
-
-**Invoice QR code:** Complaints page → *Invoice QR code* → type the
-invoice no. → the QR opens `complaint-form.html?inv=<invoice>` on your
-Netlify site. Print it on the invoice. The form only sends a complaint
-and gets back the complaint number; it can't read any of your data.
-
-**Flow rules built in:**
-- New enquiry: "Log enquiry" is stamped Done straight away.
-- *Follow-up & decision* has **Won / Lost** instead of Done. Lost asks for a reason and goes to the Lost Enquiry Register.
-- The *Invoice* step asks for the invoice no. (that's how complaints link to orders).
-- Complaints: *MD review* has **Critical / Not critical** (Admin only). Critical cuts the investigation time from 48h to 24h.
-
-## Deploying to Netlify
-
-- **Drag-and-drop:** zip the `Sales-ERP` folder contents (not the folder
-  itself) and drag them onto [app.netlify.com/drop](https://app.netlify.com/drop).
-- **Git-based:** push this folder to a GitHub repo, then in Netlify choose
-  "Import from Git" with build command left blank and publish directory `/`.
-- No environment variables or build step are required — it's static files.
-
-## Security notes before real-world use
-
-- ✅ Passwords are checked on the server (salted SHA-256 in the `Users` tab),
-  every call needs a valid session token, and roles are enforced in `doPost`.
-- ✅ `doGet` no longer returns the data; everything goes through `doPost`.
-- The web app must be deployed as "Anyone" so the browser can reach it.
-  Only `login` and `fmsAddComplaint` work without a token.
-- The public complaint form can be filled by anyone who has the link.
-  It's length-limited and validated, but someone could still send junk
-  complaints. If that happens, add a CAPTCHA or check the invoice no.
-  against the `Data` tab in `fmsAddComplaint_`.
-- Transaction fields (Add/Edit entry) are still only validated in the
-  browser. Add server-side checks in `insertData_` / `updateData_` if
-  several people will be entering data.
-
-## Folder structure
-
-```
-Sales-ERP/
-├── index.html            Login
-├── dashboard.html
-├── transactions.html
-├── warehouse.html
-├── reports.html
-├── settings.html
-├── fms.html               Order FMS
-├── lost.html              Lost Enquiry Register
-├── complaints.html        Complaints (CRM) + invoice QR
-├── complaint-form.html    Public complaint form (no login)
-├── css/style.css         Full design system (tokens, layout, dark mode)
-├── js/
-│   ├── app.js             Shared shell (sidebar/topbar)
-│   ├── auth.js             Login/session/permissions
-│   ├── api.js              Data layer (live Apps Script or demo store)
-│   ├── seed-data.js        Demo dataset
-│   ├── table.js             Transactions grid + CRUD + export
-│   ├── filters.js           Advanced filter panel
-│   ├── charts.js            Chart.js wrapper
-│   ├── dashboard.js / warehouse.js / reports.js / settings.js
-│   ├── fms-engine.js        FMS steps, timers, On time / Late logic
-│   ├── fms-api.js           FMS data layer (live Apps Script or demo store)
-│   ├── fms-ui.js            Shared FMS UI (drawer, timeline, modal)
-│   ├── fms.js / lost.js / complaints.js / complaint-form.js
-│   └── utils.js             Shared helpers
-├── google-apps-script/Code.gs
-└── README.md (this file)
+```bash
+node -v     # should print v20.x or higher
 ```
 
-## Extending it
+## 2. Install the project
 
-- **More KPIs / charts:** add to `js/dashboard.js`, follow the existing
-  `groupSum`/`topN` pattern.
-- **New filter field:** add to `MULTI_FIELDS` or `RANGE_FIELDS` in
-  `js/filters.js` — the UI and `applyFilters()` pick it up automatically.
-- **New column:** add to `COLUMNS` in `js/table.js`.
+Open a terminal **in the `minolta-erp` folder** and run:
+
+```bash
+npm install
+```
+
+This installs both apps (it may take 1–2 minutes).
+
+## 3. Create the database
+
+**3a. Local PostgreSQL** — open "SQL Shell (psql)" (installed with PostgreSQL), log in as `postgres`, then:
+
+```sql
+CREATE USER minolta WITH PASSWORD 'minolta' CREATEDB;
+CREATE DATABASE minolta_erp OWNER minolta;
+CREATE DATABASE minolta_erp_test OWNER minolta;
+```
+
+**3b. Or Neon (free, cloud)** — sign up at https://neon.tech, create a project, and copy the
+connection string (starts with `postgresql://…`). Create a second branch/database for tests.
+
+## 4. Settings files
+
+```bash
+cd server
+copy .env.example .env              # Mac/Linux: cp .env.example .env
+copy .env.test.example .env.test    # Mac/Linux: cp .env.test.example .env.test
+```
+
+Open `server/.env` in Notepad and:
+
+- set `DATABASE_URL` (keep the default if you used 3a)
+- set `JWT_SECRET` to a long random string. Generate one with:
+  `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
+
+## 5. Create the tables and demo data
+
+Still inside `/server`:
+
+```bash
+npx prisma migrate deploy   # creates the tables
+npm run seed                # creates users + 50 demo transactions
+```
+
+⚠️ The seed prints the **login passwords once**. Copy them somewhere safe.
+
+## 6. Run it
+
+Go back to the main folder and start both apps with one command:
+
+```bash
+cd ..
+npm run dev
+```
+
+Open **http://localhost:5173** and log in with the users the seed printed:
+
+| Username  | Role                              | Lands on                  |
+| --------- | --------------------------------- | ------------------------- |
+| `admin`   | Admin                             | Dashboard (sees Settings) |
+| `sales`   | Sales                             | Dashboard                 |
+| `viewer`  | Viewer                            | Dashboard (read-only)     |
+| `sunrise` | Customer (Sunrise Paints Pvt Ltd) | Customer portal           |
+
+Stop with `Ctrl + C`.
+
+## Useful commands (from the main folder)
+
+| Command                                 | What it does                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                           | start API (port 4000) + website (port 5173)                                                             |
+| `npm test`                              | run the API tests (uses the **test** database — it gets wiped)                                          |
+| `npm run build`                         | build the website for hosting                                                                           |
+| `npm run lint` / `npm run format`       | check / tidy code style                                                                                 |
+| `npm run seed -- --force -w server`     | ⚠️ wipe everything and reseed (demo only)                                                               |
+| `npm run import -- "C:\path\file.xlsx"` | 📥 import your old Google Sheet (add `--dry-run` to only check). Safe to repeat — nothing is duplicated |
+| `npm run fresh-start`                   | ⚠️ deletes ALL data and starts empty with one admin login (asks you to type DELETE)                     |
+| `npm run reset-password -- admin`       | 🔑 forgot a password? sets a new one for that user (no data lost)                                       |
+| `cd server && npx prisma studio`        | browse the database in your browser                                                                     |
+| `cd server && npm run db:migrate`       | after editing `schema.prisma`: create + apply a migration                                               |
+
+## How it fits together
+
+```
+Browser ──► /api/...  ──(Vite proxy locally / Netlify proxy online)──►  Express API ──► PostgreSQL
+            login cookie is httpOnly, so JavaScript can never read it
+```
+
+- **Roles** are checked on the server in `server/src/middleware/auth.js`
+  (`staffOnly`, `writersOnly`, `adminOnly`, `customerOnly`); the React app only
+  hides what a user can't use (`client/src/lib/permissions.js`).
+- **Login lock:** 5 wrong passwords → that username is locked for 15 minutes (stored in the DB).
+- **Times** are stored in UTC and shown in IST (`client/src/lib/format.js`).
+
+## Folder map
+
+```
+minolta-erp/
+├─ package.json          one "npm run dev" for both apps
+├─ netlify.toml          website hosting + /api proxy to Render
+├─ render.yaml           API hosting
+├─ server/
+│  ├─ prisma/schema.prisma   database tables
+│  ├─ prisma/migrations/     SQL history (never edit by hand)
+│  ├─ prisma/seed.js         demo data
+│  ├─ src/app.js             Express setup
+│  ├─ src/routes/            API endpoints (auth.js so far)
+│  ├─ src/middleware/        login check, roles, validation, rate limits
+│  └─ tests/                 API tests (vitest + supertest)
+└─ client/
+   ├─ src/App.jsx            all routes + guards
+   ├─ src/components/        layout and UI pieces
+   ├─ src/pages/             one file per page
+   └─ src/lib/               API client, formatting, permissions, theme
+```

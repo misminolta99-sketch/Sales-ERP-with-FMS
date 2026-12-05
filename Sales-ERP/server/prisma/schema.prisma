@@ -1,0 +1,201 @@
+// =============================================================================
+// Minolta Chem ERP + FMS — database schema
+// -----------------------------------------------------------------------------
+// After changing this file run:   npm run db:migrate   (from /server)
+// That creates a new migration in prisma/migrations and updates the database.
+//
+// Notes
+// - All DateTime values are stored in UTC. The React app converts to IST.
+// - "partyKey" columns hold a normalised copy of the party name (lower-case,
+//   single spaces). The server fills them in; they let us match customer users
+//   to their party case-insensitively and ignoring extra spaces.
+// - Money uses Decimal(14,2) and quantities Decimal(14,3), never floats.
+// =============================================================================
+
+generator client {
+  provider   = "prisma-client-js"
+  // "client" = no Rust query-engine binary; talks to Postgres through the
+  // pg driver adapter (see src/lib/prisma.js). Smaller and simpler on Render.
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------- Enums -----
+
+enum Role {
+  ADMIN
+  SALES
+  VIEWER
+  CUSTOMER
+}
+
+enum TxStatus {
+  PENDING
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum OrderStatus {
+  ACTIVE
+  LOST
+  COMPLETED
+}
+
+enum ComplaintPriority {
+  AWAITING_MD
+  CRITICAL
+  NORMAL
+}
+
+enum ComplaintStatus {
+  OPEN
+  CLOSED
+}
+
+enum StepKind {
+  ORDER
+  COMPLAINT
+}
+
+enum StepResult {
+  ON_TIME
+  LATE
+}
+
+// ----------------------------------------------------------------- Users -----
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique // always stored lower-case
+  name         String
+  role         Role
+  passwordHash String
+  active       Boolean  @default(true)
+  parties      String[] @default([]) // CUSTOMER only: party names they may see
+  // Login lock-out (5 wrong passwords -> locked for 15 minutes)
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  transactions Transaction[] @relation("TxCreatedBy")
+  stepsDone    StepLog[]     @relation("StepDoneBy")
+}
+
+// ---------------------------------------------------------- Transactions -----
+
+model Transaction {
+  id             Int      @id @default(autoincrement())
+  date           DateTime @db.Date
+  invoiceNo      String
+  sellingParty   String
+  partyKey       String // normalised sellingParty
+  transport      String?
+  item           String
+  packing        String?
+  qty            Decimal  @db.Decimal(14, 3)
+  purchasedParty String?
+  warehouse      String?
+  purchasePrice  Decimal? @db.Decimal(14, 2)
+  sellingPrice   Decimal? @db.Decimal(14, 2)
+  salesPerson    String?
+  status         TxStatus @default(PENDING)
+  remarks        String?
+  createdById    Int?
+  createdBy      User?    @relation("TxCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([invoiceNo, item])
+  @@index([date])
+  @@index([partyKey])
+  @@index([status])
+}
+
+// ------------------------------------------------------------ FMS Orders -----
+
+model Order {
+  id            Int         @id @default(autoincrement())
+  code          String      @unique // ENQ-1001, ENQ-1002 ...
+  createdAt     DateTime    @default(now())
+  party         String
+  partyKey      String
+  item          String
+  packing       String?
+  qty           Decimal?    @db.Decimal(14, 3)
+  unit          String?
+  source        String? // Phone / WhatsApp / Email / Online / Visit
+  salesPerson   String?
+  invoiceNo     String?
+  status        OrderStatus @default(ACTIVE)
+  currentStep   Int         @default(0) // index into the flat list of order steps
+  stepStartedAt DateTime    @default(now())
+  lostReason    String?
+  lostRemark    String?
+  lostAt        DateTime?
+  updatedAt     DateTime    @updatedAt
+
+  @@index([status])
+  @@index([partyKey])
+}
+
+// -------------------------------------------------------- FMS Complaints -----
+
+model Complaint {
+  id            Int               @id @default(autoincrement())
+  code          String            @unique // CMP-301, CMP-302 ...
+  createdAt     DateTime          @default(now())
+  invoiceNo     String
+  party         String
+  partyKey      String
+  contact       String?
+  item          String?
+  issue         String
+  description   String?
+  priority      ComplaintPriority @default(AWAITING_MD)
+  status        ComplaintStatus   @default(OPEN)
+  currentStep   Int               @default(0)
+  stepStartedAt DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([status])
+  @@index([partyKey])
+}
+
+// --------------------------------------------------------------- StepLog -----
+// One row per step per order/complaint. A row is "open" while doneAt is null.
+
+model StepLog {
+  id           Int         @id @default(autoincrement())
+  kind         StepKind
+  recordId     Int // Order.id or Complaint.id depending on kind
+  stepNo       Int
+  stage        String
+  stepName     String
+  owner        String
+  plannedHours Float
+  startedAt    DateTime    @default(now())
+  doneAt       DateTime?
+  doneById     Int?
+  doneBy       User?       @relation("StepDoneBy", fields: [doneById], references: [id], onDelete: SetNull)
+  doneByName   String?
+  result       StepResult?
+
+  @@index([kind, recordId])
+  @@index([owner])
+  @@index([doneAt])
+}
+
+// --------------------------------------------------------------- Counter -----
+// Simple running numbers for ENQ-xxxx and CMP-xxx codes (incremented inside
+// the same DB transaction that creates the record, so no duplicates).
+
+model Counter {
+  name  String @id // "order" | "complaint"
+  value Int
+}

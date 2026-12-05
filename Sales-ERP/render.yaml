@@ -1,0 +1,24 @@
+# Render "Blueprint": creates the API web service from this repo.
+# In Render: New → Blueprint → pick this repo. Then fill in the env vars marked
+# "sync: false" in the Render dashboard (they are secrets, never commit them).
+services:
+  - type: web
+    name: minolta-erp-api
+    runtime: node
+    plan: free
+    region: singapore # closest free region to Mumbai
+    rootDir: server
+    buildCommand: npm install --include=dev && npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '20'
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # paste your Neon connection string
+      - key: JWT_SECRET
+        generateValue: true # Render creates a strong random secret
+      - key: CLIENT_URL
+        sync: false # e.g. https://minolta-erp.netlify.app
