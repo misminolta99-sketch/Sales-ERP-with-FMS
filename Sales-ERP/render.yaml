@@ -1,24 +1,31 @@
-# Render "Blueprint": creates the API web service from this repo.
-# In Render: New → Blueprint → pick this repo. Then fill in the env vars marked
-# "sync: false" in the Render dashboard (they are secrets, never commit them).
+# =============================================================================
+# Render "Blueprint" — creates the whole app (website + API) as ONE free service.
+#
+# In Render: New → Blueprint → choose your GitHub repository → Apply.
+# Render then asks for the values marked "sync: false" (secrets — never put them here).
+#
+# What happens on every deploy (each time you Push to GitHub):
+#   1. npm ci                → installs packages for client + server
+#   2. npm run build         → builds the React website into client/dist
+#   3. prisma migrate deploy → updates the database tables if the code needs it
+#   4. npm start -w server   → starts the server, which serves the website AND the API
+# =============================================================================
 services:
   - type: web
-    name: minolta-erp-api
+    name: minolta-erp
     runtime: node
     plan: free
-    region: singapore # closest free region to Mumbai
-    rootDir: server
-    buildCommand: npm install --include=dev && npx prisma migrate deploy
-    startCommand: npm start
+    region: singapore # closest free region to Mumbai (and to your Neon database)
+    buildCommand: npm ci --include=dev && npm run build && npm run db:deploy -w server
+    startCommand: npm start -w server
     healthCheckPath: /api/health
+    autoDeploy: true # every Push to GitHub updates the live site
     envVars:
       - key: NODE_VERSION
-        value: '20'
+        value: '22'
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        sync: false # paste your Neon connection string
+        sync: false # paste your Neon connection string (the same one as in server\.env)
       - key: JWT_SECRET
-        generateValue: true # Render creates a strong random secret
-      - key: CLIENT_URL
-        sync: false # e.g. https://minolta-erp.netlify.app
+        generateValue: true # Render creates a strong random secret for you

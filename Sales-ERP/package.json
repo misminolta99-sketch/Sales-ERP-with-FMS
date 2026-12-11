@@ -17,7 +17,10 @@
     "seed": "npm run seed -w server",
     "reset-password": "npm run reset-password -w server --",
     "fresh-start": "npm run fresh-start -w server",
-    "import": "npm run import -w server --"
+    "import": "npm run import -w server --",
+    "start": "npm start -w server",
+    "backup": "npm run backup -w server --",
+    "restore": "npm run restore -w server --"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

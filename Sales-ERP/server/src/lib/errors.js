@@ -35,6 +35,13 @@ export function errorHandler(err, req, res, next) {
   // Bad JSON body
   if (err?.type === 'entity.parse.failed')
     return res.status(400).json({ error: 'Invalid JSON body' });
+  // Other "client" errors from Express helpers (a missing website file → 404, body too large → 413)
+  const status = err?.status ?? err?.statusCode;
+  if (status >= 400 && status < 500) {
+    return res
+      .status(status)
+      .json({ error: status === 404 ? 'Not found' : err.expose ? err.message : 'Bad request' });
+  }
 
   console.error(err);
   res.status(500).json({ error: 'Something went wrong on the server' });

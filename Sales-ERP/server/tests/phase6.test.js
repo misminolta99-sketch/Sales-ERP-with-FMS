@@ -564,3 +564,43 @@ describe('Google Sheet import', () => {
     expect(await prisma.transaction.count()).toBe(2);
   });
 });
+
+// ================================================================= Backup ===
+describe('backup and restore', () => {
+  it('a backup restored into a wiped database brings back everything exactly', async () => {
+    const { makeBackup, restoreBackup } = await import('../src/lib/backup.js');
+    const prem = await prisma.user.findUnique({ where: { username: 'sales' } });
+    let o = await createEnquiry(prisma, { party: 'Sunrise Paints', item: 'Toluene', qty: 720.5 }, prem);
+    o = await markOrderDone(prisma, o.id, prem);
+    await sales.post('/api/transactions').send({ date: '2026-11-02', invoiceNo: 'MG0950', sellingParty: 'Sunrise', item: 'MEK', qty: 165.25, purchasePrice: 105.5, sellingPrice: 112.75 });
+
+    const backup = JSON.parse(JSON.stringify(await makeBackup(prisma))); // as if written to a file and read back
+    expect(backup.counts).toMatchObject({ users: 3, orders: 1, transactions: 1, stepLogs: 3, counters: 1 });
+
+    await resetDb(); // disaster!
+    expect(await prisma.user.count()).toBe(0);
+    await restoreBackup(prisma, backup);
+
+    const back = await prisma.order.findUnique({ where: { id: o.id } });
+    expect(back).toMatchObject({ code: o.code, currentStep: 2 });
+    expect(Number(back.qty)).toBe(720.5);
+    const t = await prisma.transaction.findFirst();
+    expect(Number(t.sellingPrice)).toBe(112.75);
+    const logs = await prisma.stepLog.findMany({ where: { recordId: o.id }, orderBy: { stepNo: 'asc' } });
+    expect(logs[1]).toMatchObject({ doneById: prem.id, doneByName: 'Prem', result: 'ON_TIME' });
+
+    // Old passwords still work, and new records get fresh ids (no clash with restored ones)
+    const again = await loginAs('sales');
+    const fresh = await again.post('/api/fms/orders').send({ party: 'New Co', item: 'IPA', qty: 1 });
+    expect(fresh.status).toBe(201);
+    expect(fresh.body.order.id).toBeGreaterThan(o.id);
+    expect(fresh.body.order.code).toBe('ENQ-1002');
+    expect((await again.post('/api/transactions').send({ date: '2026-11-03', invoiceNo: 'MG0951', sellingParty: 'X', item: 'IPA', qty: 1 })).status).toBe(201);
+  });
+
+  it('refuses files that are not backups', async () => {
+    const { restoreBackup } = await import('../src/lib/backup.js');
+    await expect(restoreBackup(prisma, { hello: 'world' })).rejects.toThrow(/not a Minolta ERP backup/);
+    expect(await prisma.user.count()).toBe(3); // nothing touched
+  });
+});

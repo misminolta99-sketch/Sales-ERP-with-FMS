@@ -29,7 +29,7 @@ const complaintSchema = z.object({
   party: z.string().trim().min(2, 'Company name is required').max(120),
   contact: z.string().trim().min(5, 'Please give a phone number or email').max(80),
   item: z.string().trim().max(120).optional(),
-  issue: z.enum(LISTS.issues, { errorMap: () => ({ message: 'Please choose the type of issue' }) }),
+  issue: z.enum(LISTS.issues, { error: 'Please choose the type of issue' }),
   description: z.string().trim().max(2000).optional(),
   website: z.string().optional(), // hidden "honeypot" field — real people leave it empty
 });

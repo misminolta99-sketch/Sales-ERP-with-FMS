@@ -6,3 +6,7 @@ dist/
 *.log
 .DS_Store
 coverage/
+
+# Database backups contain all your data (and password hashes) — never upload them
+backups/
+*.backup.json

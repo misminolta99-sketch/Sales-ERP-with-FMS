@@ -6,7 +6,9 @@ import { z } from 'zod';
 const schema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   JWT_SECRET: z.string().min(20, 'JWT_SECRET must be at least 20 characters'),
-  CLIENT_URL: z.string().min(1, 'CLIENT_URL is required'),
+  // Only needed when the website runs on a DIFFERENT address than the API (e.g. local
+  // development). On Render both are on the same address, so it can be left empty.
+  CLIENT_URL: z.string().default('http://localhost:5173'),
   PORT: z.coerce.number().default(4000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
 });
